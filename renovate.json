@@ -112,15 +112,17 @@
       ]
     },
     {
-      "description": "Go version updates require review",
+      "description": "Go toolchain updates are grouped and require review",
       "matchPackageNames": [
         "golang",
         "go"
       ],
       "matchManagers": [
         "dockerfile",
-        "gomod"
+        "gomod",
+        "custom.regex"
       ],
+      "groupName": "Go toolchain",
       "automerge": false,
       "labels": [
         "dependencies",
