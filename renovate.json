@@ -138,20 +138,6 @@
       ]
     },
     {
-      "description": "golangci-lint updates automerge",
-      "matchPackageNames": [
-        "golangci/golangci-lint-action"
-      ],
-      "matchDepNames": [
-        "golangci-lint"
-      ],
-      "automerge": true,
-      "labels": [
-        "dependencies",
-        "ci"
-      ]
-    },
-    {
       "description": "govulncheck updates automerge",
       "matchDepNames": [
         "golang.org/x/vuln"
@@ -175,19 +161,6 @@
         "ArgoVersion\\s*=\\s*\"(?<currentValue>v[\\d.]+)\""
       ],
       "depNameTemplate": "argoproj/argo-workflows",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "golangci-lint version in CI workflow",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/ci\\.yml$/"
-      ],
-      "matchStrings": [
-        "version:\\s*(?<currentValue>v[\\d.]+)"
-      ],
-      "depNameTemplate": "golangci-lint",
-      "packageNameTemplate": "golangci/golangci-lint",
       "datasourceTemplate": "github-releases"
     },
     {
