@@ -1,6 +1,6 @@
 # MCP for Argo Workflows
 
-MCP (Model Context Protocol) server for [Argo Workflows](https://argoproj.github.io/argo-workflows/), enabling AI assistants like Claude to interact with Argo Workflows via standardized tools.
+MCP (Model Context Protocol) server for [Argo Workflows](https://argo-workflows.readthedocs.io/), enabling AI assistants like Claude to interact with Argo Workflows via standardized tools.
 
 This server is based on Argo v4, and will want your semaphores, mutexes and schedules to be pluralised lists.
 Using it with v3.5 or earlier may mean you need to argue with it about this.
@@ -551,6 +551,26 @@ make test-e2e
 3. Make your changes with tests
 4. Ensure `make all` passes
 5. Submit a pull request
+
+## Help and support
+
+### Argo Workflows support
+
+[Pipekit](https://pipekit.io/?utm_campaign=mcp-for-argo-workflows) employs maintainers of Argo Workflows, including a project lead maintainer (see the [Argo maintainers list](https://github.com/argoproj/argoproj/blob/main/MAINTAINERS.md)).
+Our team provides professional support for companies running Argo Workflows: we help platform teams tune pipeline performance, fix upstream bugs, and make faster technical decisions.
+Learn more at [pipekit.io/services](https://pipekit.io/services?utm_campaign=mcp-for-argo-workflows).
+
+For the open source project:
+
+* [Argo Workflows documentation](https://argo-workflows.readthedocs.io/)
+* [Argo Workflows on GitHub](https://github.com/argoproj/argo-workflows)
+* [Join the Argo Slack](https://argoproj.github.io/community/join-slack)
+
+### About Pipekit
+
+Pipekit is the control plane for Argo Workflows.
+Platform teams use Pipekit to manage data and CI pipelines at scale, while giving developers self-serve access to Argo.
+Try it at [pipekit.io/signup](https://pipekit.io/signup?utm_campaign=mcp-for-argo-workflows).
 
 ## License
 
