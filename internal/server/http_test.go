@@ -13,10 +13,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// newTestClient returns an HTTP client that opens a fresh connection for every
+// request. With keep-alives on, the transport can dial a spare connection it
+// never sends a request on. The server counts that connection as new, and
+// http.Server.Shutdown waits up to five seconds for it, which is longer than
+// these tests allow the server to shut down.
+func newTestClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
+}
+
 // waitForServer waits until the server is reachable or times out.
 func waitForServer(t *testing.T, addr string, timeout time.Duration) {
 	t.Helper()
-	client := &http.Client{Timeout: 100 * time.Millisecond}
+	client := newTestClient(100 * time.Millisecond)
 	require.Eventually(t, func() bool {
 		resp, err := client.Get(fmt.Sprintf("http://%s/", addr))
 		if err != nil {
@@ -171,7 +183,7 @@ func TestRunHTTP_HTTPServerConfiguration(t *testing.T) {
 	}()
 
 	// Verify server is listening and responds
-	client := &http.Client{Timeout: 100 * time.Millisecond}
+	client := newTestClient(100 * time.Millisecond)
 	require.Eventually(t, func() bool {
 		resp, err := client.Get(fmt.Sprintf("http://%s/", addr))
 		if err != nil {
@@ -257,7 +269,7 @@ func TestRunHTTP_ConcurrentRequests(t *testing.T) {
 
 	for i := 0; i < numRequests; i++ {
 		go func(id int) {
-			client := &http.Client{Timeout: 500 * time.Millisecond}
+			client := newTestClient(500 * time.Millisecond)
 			resp, getErr := client.Get(fmt.Sprintf("http://%s/", addr))
 			if getErr == nil {
 				_ = resp.Body.Close()
@@ -356,7 +368,7 @@ func TestRunHTTP_QuickSuccession(t *testing.T) {
 	waitForServer(t, addr, 2*time.Second)
 
 	// Verify second server is running by making a request
-	client := &http.Client{Timeout: 100 * time.Millisecond}
+	client := newTestClient(100 * time.Millisecond)
 	resp, err := client.Get(fmt.Sprintf("http://%s/", addr))
 	require.NoError(t, err, "second server should respond to requests")
 	_ = resp.Body.Close()

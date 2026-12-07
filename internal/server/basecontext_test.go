@@ -47,7 +47,7 @@ func TestNewHTTPServer_RequestInheritsBaseValues(t *testing.T) {
 		got = r.Context().Value(testCtxKey{})
 	}))
 
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := newTestClient(2 * time.Second)
 	resp, err := client.Get(fmt.Sprintf("http://%s/", addr))
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
@@ -78,7 +78,7 @@ func TestNewHTTPServer_RequestSurvivesBaseCancellation(t *testing.T) {
 	addr := startServer(base, t, mux)
 
 	go func() {
-		client := &http.Client{Timeout: 5 * time.Second}
+		client := newTestClient(5 * time.Second)
 		if resp, err := client.Get(fmt.Sprintf("http://%s/block", addr)); err == nil {
 			_ = resp.Body.Close()
 		}

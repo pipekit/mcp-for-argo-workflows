@@ -47,7 +47,7 @@ func startStreamableHTTP(t *testing.T) string {
 func TestRunStreamableHTTP_Health(t *testing.T) {
 	addr := startStreamableHTTP(t)
 
-	client := &http.Client{Timeout: time.Second}
+	client := newTestClient(time.Second)
 	resp, err := client.Get(fmt.Sprintf("http://%s%s", addr, HealthPath))
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
@@ -65,7 +65,7 @@ func TestRunStreamableHTTP_Health(t *testing.T) {
 func TestRunStreamableHTTP_UnknownPath(t *testing.T) {
 	addr := startStreamableHTTP(t)
 
-	client := &http.Client{Timeout: time.Second}
+	client := newTestClient(time.Second)
 	for _, path := range []string{"/", "/sse", "/metrics", MCPPath + "/"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := client.Get(fmt.Sprintf("http://%s%s", addr, path))
@@ -92,7 +92,7 @@ func TestRunStreamableHTTP_Initialize(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := newTestClient(2 * time.Second)
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
