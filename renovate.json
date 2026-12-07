@@ -20,6 +20,7 @@
   "prHourlyLimit": 2,
   "platformAutomerge": false,
   "automergeStrategy": "squash",
+  "rebaseWhen": "conflicted",
   "packageRules": [
     {
       "description": "Go modules - minor/patch updates automerge individually",
