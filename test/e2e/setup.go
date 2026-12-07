@@ -205,6 +205,30 @@ func createSharedCluster(ctx context.Context, t *testing.T) (*E2ECluster, error)
 		return nil, fmt.Errorf("failed to install Argo Workflows: %w", err)
 	}
 
+	// With quick-start-postgres.yaml the controller exits on start until
+	// PostgreSQL accepts connections, and its crash-loop backoff can outlast
+	// the controller wait below. Wait for PostgreSQL, then restart the
+	// controller so it starts against a running database with no backoff.
+	if mode == ModeArgoServer {
+		t.Log("Waiting for PostgreSQL to be ready...")
+		if err := waitForDeploymentAvailable(t, kubeconfigPath, "postgres"); err != nil {
+			_ = os.Remove(kubeconfigPath)
+			_ = k3sContainer.Terminate(context.Background())
+			return nil, fmt.Errorf("postgres not ready: %w", err)
+		}
+
+		t.Log("Restarting Argo controller now PostgreSQL is ready...")
+		//nolint:gosec // Using kubectl in tests is expected
+		restartCmd := exec.Command("kubectl", "rollout", "restart",
+			"-n", ArgoNamespace, "deployment/workflow-controller")
+		restartCmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPath)
+		if output, err := restartCmd.CombinedOutput(); err != nil {
+			_ = os.Remove(kubeconfigPath)
+			_ = k3sContainer.Terminate(context.Background())
+			return nil, fmt.Errorf("failed to restart argo controller: %s: %w", string(output), err)
+		}
+	}
+
 	// Wait for Argo controller to be ready
 	t.Log("Waiting for Argo controller to be ready...")
 	if err := waitForArgoControllerShared(t, kubeconfigPath); err != nil {
@@ -363,7 +387,7 @@ func installArgoWorkflowsShared(t *testing.T, kubeconfigPath string, mode Connec
 }
 
 // waitForArgoControllerShared waits for the Argo controller deployment to be ready (non-fatal version).
-// Uses 5 minute timeout to allow for PostgreSQL initialization with quick-start-postgres.yaml.
+// Uses a 5 minute timeout. In argo-server mode PostgreSQL is already available by now.
 func waitForArgoControllerShared(t *testing.T, kubeconfigPath string) error {
 	t.Helper()
 
@@ -402,17 +426,8 @@ func waitForArgoControllerShared(t *testing.T, kubeconfigPath string) error {
 func waitForArgoServerShared(t *testing.T, kubeconfigPath string) error {
 	t.Helper()
 
-	// Wait for PostgreSQL to be ready first (required by quick-start-postgres.yaml)
-	// PostgreSQL must be running before argo-server can connect to it
-	t.Log("Waiting for PostgreSQL to be ready...")
-	if err := waitForDeploymentAvailable(t, kubeconfigPath, "postgres"); err != nil {
-		t.Log("PostgreSQL deployment not found or not ready (unexpected with quick-start-postgres.yaml)")
-		// Continue anyway - postgres might not exist if using minimal install
-	} else {
-		t.Log("PostgreSQL is ready")
-	}
-
-	// Now wait for the argo-server deployment to be available
+	// PostgreSQL is already available: createSharedCluster waits for it before
+	// the controller. Wait for the argo-server deployment to be available.
 	if err := waitForDeploymentAvailable(t, kubeconfigPath, "argo-server"); err != nil {
 		return fmt.Errorf("timeout waiting for Argo Server initial deployment: %w", err)
 	}
