@@ -576,27 +576,15 @@ func startPortForward(t *testing.T, kubeconfigPath string) (*exec.Cmd, int, erro
 	}
 	localPort := listener.Addr().(*net.TCPAddr).Port
 	// Close the listener so kubectl can use the port
-	if err := listener.Close(); err != nil {
+	if err = listener.Close(); err != nil {
 		return nil, 0, fmt.Errorf("failed to close listener: %w", err)
 	}
 
 	t.Logf("Using local port %d for port-forward", localPort)
 
-	//nolint:gosec // Using kubectl in tests is expected
-	cmd := exec.Command("kubectl", "port-forward",
-		"-n", ArgoNamespace,
-		"svc/argo-server",
-		fmt.Sprintf("%d:%d", localPort, ArgoServerPort))
-	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPath)
-
-	// Capture stdout and stderr for debugging
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	// Start the port-forward in the background
-	if err := cmd.Start(); err != nil {
-		return nil, 0, fmt.Errorf("failed to start port-forward: %w", err)
+	pf, err := launchPortForward(kubeconfigPath, localPort)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	// Wait for the port-forward to be ready by checking if we can connect
@@ -609,10 +597,18 @@ func startPortForward(t *testing.T, kubeconfigPath string) (*exec.Cmd, int, erro
 	for {
 		select {
 		case <-ctx.Done():
-			stderrOutput := stderr.String()
-			stdoutOutput := stdout.String()
-			stopPortForward(cmd)
-			return nil, 0, fmt.Errorf("timeout waiting for port-forward to be ready (stdout: %s, stderr: %s)", stdoutOutput, stderrOutput)
+			stopPortForward(pf.cmd)
+			<-pf.exited
+			return nil, 0, fmt.Errorf("timeout waiting for port-forward to be ready (stdout: %s, stderr: %s)", pf.stdout.String(), pf.stderr.String())
+		case <-pf.exited:
+			// kubectl exits when it loses the pod, for example when the
+			// service picked an argo-server pod that is being replaced.
+			// Start a new port-forward, which picks a pod afresh.
+			t.Logf("kubectl port-forward exited, restarting it (stdout: %s, stderr: %s)", pf.stdout.String(), pf.stderr.String())
+			pf, err = launchPortForward(kubeconfigPath, localPort)
+			if err != nil {
+				return nil, 0, err
+			}
 		case <-ticker.C:
 			// Try to connect to the port to verify it's ready
 			// We patched argo-server to use HTTP (--secure=false)
@@ -620,23 +616,64 @@ func startPortForward(t *testing.T, kubeconfigPath string) (*exec.Cmd, int, erro
 			checkCmd := exec.Command("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
 				"--max-time", "2",
 				fmt.Sprintf("http://localhost:%d/api/v1/info", localPort))
-			output, err := checkCmd.CombinedOutput()
+			output, checkErr := checkCmd.CombinedOutput()
 			httpStatus := string(output)
-			if err == nil && (httpStatus == "200" || httpStatus == "401" || httpStatus == "403") {
+			if checkErr == nil && (httpStatus == "200" || httpStatus == "401" || httpStatus == "403") {
 				// 200, 401, or 403 means the server is responding
 				t.Logf("Port-forward is ready (HTTP status: %s)", httpStatus)
-				return cmd, localPort, nil
+				return pf.cmd, localPort, nil
 			}
-			t.Logf("Waiting for port-forward... (status: %s, err: %v, stdout: %s, stderr: %s)", httpStatus, err, stdout.String(), stderr.String())
+			t.Logf("Waiting for port-forward... (status: %s, err: %v)", httpStatus, checkErr)
 		}
 	}
 }
 
-// stopPortForward stops the kubectl port-forward process.
+// portForward is a running kubectl port-forward process.
+type portForward struct {
+	cmd    *exec.Cmd
+	stdout *bytes.Buffer
+	stderr *bytes.Buffer
+	// exited is closed once the process has exited. Only then is it safe to
+	// read stdout and stderr.
+	exited chan struct{}
+}
+
+// launchPortForward starts kubectl port-forward from localPort to the Argo
+// Server service. A goroutine waits on the process, so callers must not call
+// cmd.Wait.
+func launchPortForward(kubeconfigPath string, localPort int) (*portForward, error) {
+	//nolint:gosec // Using kubectl in tests is expected
+	cmd := exec.Command("kubectl", "port-forward",
+		"-n", ArgoNamespace,
+		"svc/argo-server",
+		fmt.Sprintf("%d:%d", localPort, ArgoServerPort))
+	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPath)
+
+	pf := &portForward{
+		cmd:    cmd,
+		stdout: &bytes.Buffer{},
+		stderr: &bytes.Buffer{},
+		exited: make(chan struct{}),
+	}
+	cmd.Stdout = pf.stdout
+	cmd.Stderr = pf.stderr
+
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("failed to start port-forward: %w", err)
+	}
+	go func() {
+		_ = cmd.Wait()
+		close(pf.exited)
+	}()
+
+	return pf, nil
+}
+
+// stopPortForward stops the kubectl port-forward process. The goroutine
+// started by launchPortForward reaps it.
 func stopPortForward(cmd *exec.Cmd) {
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 	}
 }
 
