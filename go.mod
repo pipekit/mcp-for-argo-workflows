@@ -5,7 +5,7 @@ go 1.26.10
 require (
 	github.com/argoproj/argo-workflows/v4 v4.1.7
 	github.com/goccy/go-graphviz v0.2.10
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
