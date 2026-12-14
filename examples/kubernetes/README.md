@@ -4,7 +4,7 @@ This directory contains example Kubernetes manifests for deploying MCP for Argo 
 
 ## Overview
 
-When deployed as a Kubernetes service, the MCP server runs in streamable HTTP transport mode, allowing remote MCP clients to connect over the network. It serves MCP on `/mcp` and a liveness endpoint on `/healthz`, and needs no long-lived server-to-client stream, so a proxy that closes idle streams cannot strand a session.
+When deployed as a Kubernetes service, the MCP server runs in streamable HTTP transport mode, allowing remote MCP clients to connect over the network. It serves MCP on `/mcp` and a liveness endpoint on `/healthz`. The transport is stateless: there is no session to tie a client to one pod, and no long-lived server-to-client stream for a proxy to close.
 
 ## Files
 

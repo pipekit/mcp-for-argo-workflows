@@ -20,24 +20,10 @@ const (
 	// MCP endpoint without also publishing everything else the process serves.
 	MCPPath = "/mcp"
 	// HealthPath is a liveness endpoint for the streamable HTTP transport. The
-	// MCP endpoint itself is not usable as a probe target: an unauthenticated
-	// GET without a session is a client error, not a sign the server is down.
+	// MCP endpoint itself is not usable as a probe target: it refuses GET with
+	// 405, which a probe reads as the server being down.
 	HealthPath = "/healthz"
 )
-
-// streamableSessionTimeout is how long a streamable HTTP session may sit idle
-// before the server closes it.
-//
-// The SDK never expires sessions by default, and a streamable session outlives
-// the request that created it: it ends on an explicit DELETE or on this timer,
-// nothing else. A client that crashes, sleeps or loses its connection therefore
-// leaks a session, its JSON-RPC connection and a goroutine for the lifetime of
-// the process. HTTP+SSE has no such problem, because there the session ends
-// with the GET that opened it.
-//
-// Half an hour is well past any gap between calls in an interactive session,
-// while still bounding what an abandoned client costs.
-const streamableSessionTimeout = 30 * time.Minute
 
 // newHTTPServer returns the HTTP server an MCP transport listens with.
 //
@@ -82,12 +68,20 @@ func (s *Server) RunHTTP(ctx context.Context, addr string) error {
 //
 // Unlike HTTP+SSE, streamable HTTP needs no standing server-to-client channel:
 // each POST carries its own response stream. That matters behind a reverse
-// proxy which closes idle streams - dropping the optional GET stream leaves the
-// session usable, whereas under HTTP+SSE it strands every later response.
+// proxy which closes idle streams - under HTTP+SSE a dropped stream strands
+// every later response.
+//
+// The transport is stateless: no session is issued or tracked, and every POST
+// stands alone. Nothing here needs a session - the server sends no requests to
+// the client, and its tools, prompts and resources are fixed at startup - and
+// the SDK serves protocol version 2026-07-28 only from a stateless handler. A
+// stateful handler still answers that version's server/discover probe, listing
+// older versions only, and clients built on mcp-go treat that reply as fatal
+// rather than falling back to initialize.
 func (s *Server) RunStreamableHTTP(ctx context.Context, addr string) error {
 	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return s.mcp
-	}, &mcp.StreamableHTTPOptions{SessionTimeout: streamableSessionTimeout})
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	mux := http.NewServeMux()
 	mux.Handle(MCPPath, handler)
