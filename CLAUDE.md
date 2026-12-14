@@ -60,7 +60,7 @@ internal/                      # Binary-specific glue (not importable externally
 ### Transport Modes
 
 - **stdio** (default) — For local clients like Claude Desktop, Cursor
-- **streamable-http** — For remote client connections. Serves MCP on `/mcp` and a liveness endpoint on `/healthz`; every other path is 404
+- **streamable-http** — For remote client connections. Stateless (no session is issued; `GET`/`DELETE` on `/mcp` are 405), which is what lets clients negotiate protocol version `2026-07-28`. Serves MCP on `/mcp` and a liveness endpoint on `/healthz`; every other path is 404
 - **HTTP/SSE** (`http`) — The earlier remote transport, superseded by streamable HTTP in the MCP spec. Kept for clients that only speak SSE
 
 ### Configuration

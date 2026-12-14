@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,8 +78,28 @@ func TestRunStreamableHTTP_UnknownPath(t *testing.T) {
 	}
 }
 
+// postMCP posts one JSON-RPC message to the MCP endpoint and returns the
+// response. The caller closes the body.
+func postMCP(t *testing.T, addr, message string, headers map[string]string) *http.Response {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+		fmt.Sprintf("http://%s%s", addr, MCPPath), strings.NewReader(message))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+
+	resp, err := newTestClient(2 * time.Second).Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
 // TestRunStreamableHTTP_Initialize tests that a client can complete the MCP
-// handshake against the MCP endpoint and is issued a session.
+// handshake against the MCP endpoint, and that the server issues no session:
+// the transport is stateless.
 func TestRunStreamableHTTP_Initialize(t *testing.T) {
 	addr := startStreamableHTTP(t)
 
@@ -86,24 +107,84 @@ func TestRunStreamableHTTP_Initialize(t *testing.T) {
 		`{"protocolVersion":"2025-06-18","capabilities":{},` +
 		`"clientInfo":{"name":"test","version":"1.0.0"}}}`
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		fmt.Sprintf("http://%s%s", addr, MCPPath), strings.NewReader(initialize))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-
-	client := newTestClient(2 * time.Second)
-	resp, err := client.Do(req)
-	require.NoError(t, err)
+	resp := postMCP(t, addr, initialize, nil)
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.NotEmpty(t, resp.Header.Get("Mcp-Session-Id"),
-		"streamable HTTP should issue a session id on initialize")
+	assert.Empty(t, resp.Header.Get("Mcp-Session-Id"),
+		"a stateless streamable HTTP server should not issue a session id")
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "protocolVersion")
+}
+
+// TestRunStreamableHTTP_DiscoverOffersModernProtocol tests that server/discover
+// offers protocol version 2026-07-28.
+//
+// The SDK serves that version only from a stateless handler. A stateful one
+// still answers the probe, but lists older versions only, and clients built on
+// mcp-go (mcp-proxy, for one) treat such a reply as fatal rather than falling
+// back to initialize, so they cannot connect at all.
+func TestRunStreamableHTTP_DiscoverOffersModernProtocol(t *testing.T) {
+	const modernProtocol = "2026-07-28"
+
+	addr := startStreamableHTTP(t)
+
+	const discover = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{` +
+		`"io.modelcontextprotocol/protocolVersion":"` + modernProtocol + `",` +
+		`"io.modelcontextprotocol/clientCapabilities":{},` +
+		`"io.modelcontextprotocol/clientInfo":{"name":"test","version":"1.0.0"}}}}`
+
+	resp := postMCP(t, addr, discover, map[string]string{
+		"Mcp-Protocol-Version": modernProtocol,
+		"Mcp-Method":           "server/discover",
+	})
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	// The response is one JSON-RPC message, framed as a server-sent event
+	// unless the server chose plain JSON.
+	payload := string(body)
+	if _, data, framed := strings.Cut(payload, "data: "); framed {
+		payload, _, _ = strings.Cut(data, "\n")
+	}
+
+	var message struct {
+		Result struct {
+			SupportedVersions []string `json:"supportedVersions"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &message), "response body: %s", body)
+	assert.Contains(t, message.Result.SupportedVersions, modernProtocol)
+}
+
+// TestRunStreamableHTTP_SessionMethodsNotAllowed tests that the MCP endpoint
+// refuses the two methods that act on a session: GET, which opens a standalone
+// server-to-client stream, and DELETE, which ends a session. A stateless
+// server has no session for either to apply to.
+func TestRunStreamableHTTP_SessionMethodsNotAllowed(t *testing.T) {
+	addr := startStreamableHTTP(t)
+
+	client := newTestClient(time.Second)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), method,
+				fmt.Sprintf("http://%s%s", addr, MCPPath), http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set("Accept", "text/event-stream")
+
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
+		})
+	}
 }
 
 // TestRunStreamableHTTP_GracefulShutdown tests that cancelling the context

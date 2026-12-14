@@ -25,7 +25,7 @@ The [Model Context Protocol](https://modelcontextprotocol.io/) is an open standa
 ### Transport Modes
 
 - **stdio** (default) — For local clients like Claude Desktop and Cursor
-- **streamable-http** — For remote client connections. Serves MCP on `/mcp` and a liveness endpoint on `/healthz`
+- **streamable-http** — For remote client connections. Stateless: no session is issued. Serves MCP on `/mcp` and a liveness endpoint on `/healthz`
 - **HTTP/SSE** (`http`) — The earlier remote transport, superseded by streamable HTTP. Kept for clients that only speak SSE
 
 ### Supported MCP Clients
@@ -221,6 +221,11 @@ endpoint alone. Configure clients with the full `/mcp` URL:
   }
 }
 ```
+
+The transport is stateless. The server issues no `Mcp-Session-Id`, every `POST`
+stands alone, and `GET` and `DELETE` on `/mcp` return 405. This is also what
+lets clients negotiate MCP protocol version `2026-07-28`, which the SDK serves
+only from a stateless endpoint.
 
 State the bind address explicitly when running in a container: a server bound
 only to loopback is unreachable from off-pod, and the health probe failure that
